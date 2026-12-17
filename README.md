@@ -1,19 +1,25 @@
 # Detecting Cup Shaking During a Pour
 
-## Motivation
+A robot watching a pour needs to notice when the receiving cup shakes while the hand and liquid stream are already moving. We turned a failure case from **TimeBlind** into a supervised video classification task: given a clip, predict whether the receiving vessel shakes. The same kind of motion cue could help a robot decide when to pause a pour or check whether a part has slipped during a lift. [Li et al., *TimeBlind*, Figure 1](https://aclanthology.org/2026.emnlp-main.1923/)
 
-Robots need to tell **which object is moving, when its motion changes, and how it changes**, even while other things are moving in the same camera view. During a pour, the pouring hand and liquid are already moving. The robot needs to notice when the receiving cup itself starts to wobble.
+## Model and results
 
-> “Models often misjudge relative dynamics (e.g., accelerating vs. decelerating)”
->
-> [Li et al., *TimeBlind*, Introduction](https://aclanthology.org/2026.emnlp-main.1923.pdf#page=1)
+The notebook samples 64 frames per clip and uses a frozen ImageNet-pretrained ResNet-18 through `layer3` to keep a spatial feature grid. A learned projection reduces the features from 256 to 64 channels. The model stacks these appearance features with their absolute differences across adjacent frames and feeds them to two 3D convolutional layers. Global mean and max pooling feed a linear classifier that produces one shaking score per clip.
 
-TimeBlind tests this ability with visually similar video pairs that differ in how events unfold. In Figure 1, **GPT-5 and Gemini 3 Pro both failed to distinguish a cup shaking during a pour from a cup held still**. Across the benchmark at 1 frame per second, GPT-5 scored **46.3%** and Gemini 3 Pro **48.2%** on instance accuracy, which requires getting both clips right. Humans scored **98.2%**. [TimeBlind, Figure 1 and Section 5.1](https://aclanthology.org/2026.emnlp-main.1923/)
+| Final run | Result |
+| --- | --- |
+| Retained clips | 287 across 9 folders representing 8 distinct pouring and shaking combinations |
+| Train / validation / test | 199 / 29 / 59 clips |
+| Test accuracy | 94.9% (56/59) |
+| Shaking recall | 30/30, including 20/20 during pours |
+| False alarms | 3/29 still clips, all during pours into a steady vessel (2 slow, 1 fast) |
 
-## Results
+The reported split keeps variants of each source recording together. Takes from the same filming session may appear across splits, so the result measures held-out clips under this protocol. The earlier motion-only experiment used a different split, which prevents a controlled comparison of the two architectures.
 
-Inspired by that failure case, we recorded **287 clips across nine conditions** and trained a 3D CNN on ResNet18 features and their frame-to-frame changes. On our held-out split, the model got **56 of 59 clips right (94.9%)**. It detected all **30 shaking clips** and raised three false alarms during pours. [Notebook with saved outputs](cv_shaking_resnet3dcnn.ipynb)
+## Run in Google Colab
 
-## Application
+1. Open the [notebook with saved results](cv_shaking_resnet3dcnn.ipynb) to inspect the reported run. To rerun it, [open it in Colab](https://colab.research.google.com/github/hibaa8/cv-cup-shaking/blob/main/cv_shaking_resnet3dcnn.ipynb), then select a GPU under **Runtime → Change runtime type**.
+2. Get access to the original project videos separately. Mount Google Drive in the **Mount Google Drive** cell and set `DATA_ROOT` to the folder containing the nine condition folders. The notebook's default path ends with a space after `Cv project data`. A different local folder name is fine if you update the path. The notebook expects the original 312 files and removes 25 audited duplicates to reach 287 clips.
+3. Select **Runtime → Run all**. The notebook caches ResNet features, trains the classifier, selects the checkpoint with the lowest validation loss, and evaluates the held-out test clips. The **Evaluate the held out test clips** cell prints the accuracy, F1 score, and confusion matrix. The later cells save the figures and show example predictions. The optional video previews use `ffmpeg`.
 
-A robot could use a wobble as a cue to pause a pour before a spill. The same kind of motion perception could help it notice a box slipping during a lift or a part shifting during assembly.
+Use the original folder contents and filenames to reproduce the published split. Adding a `sessions.csv` file switches the notebook to an evaluation that holds out entire filming sessions.
